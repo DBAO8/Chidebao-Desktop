@@ -1,45 +1,45 @@
 <div align="center">
 
 # 迟德宝桌面
-**Chidebao Desktop · Windows 10 / 11**
 
-常用应用留在底栏，偶尔用的按组收好。听歌时，桌面自动跟着播放器走。
+**免费开源，解压即用。把常用软件留成一排，把桌面留给喜欢的画面。**
 
-[下载便携版](https://github.com/DBAO8/Chidebao-Desktop/releases/latest/download/Chidebao-Desktop-Windows.zip)　·　[观看 20 秒演示](https://github.com/DBAO8/Chidebao-Desktop/releases/latest/download/demo.mp4)　·　[使用指南](QUICKSTART.md)　·　[报告问题](https://github.com/DBAO8/Chidebao-Desktop/issues)
+[![日落航班主题演示，在雨后的海港上看歌词与频谱，底部留一排常用应用](docs/desktop.webp)](https://github.com/DBAO8/Chidebao-Desktop/releases/download/v0.20.4/demo.mp4)
 
-[![应用面板和底栏预览，点击查看演示](docs/preview.png)](https://github.com/DBAO8/Chidebao-Desktop/releases/latest/download/demo.mp4)
+[**下载 Windows 便携版**](https://github.com/DBAO8/Chidebao-Desktop/releases/download/v0.20.4/Chidebao-Desktop-Windows.zip)　·　[**夸克网盘**](https://pan.quark.cn/s/d57dddd29173?pwd=1P9B)　·　[24 秒有声演示](https://github.com/DBAO8/Chidebao-Desktop/releases/download/v0.20.4/demo.mp4)　·　[上手图解](https://pan.quark.cn/s/4f93998a6466?pwd=1mMU)
+
+Windows 10 / 11　·　v0.20.4　·　便携包约 358 KB
 
 </div>
 
-## 从一个干净的桌面开始
+## 第一次用，先做这两步
 
-记得应用名，按 **Ctrl + Alt + 空格** 直接搜。只记得它是用来剪视频的，就打开自己建的「剪辑」分组。每天都要用的应用，可以从面板拖到底栏。
+1. **解压，双击。**  下载 Windows 便携版，选「全部解压」，打开 **迟德宝桌面.exe**。
+2. **挑几个每天都用的。**  按 **Ctrl + Alt + 空格** 打开应用面板，把喜欢的软件拖到底栏。想换一排，随时可以改。
 
-| 功能 | 你可以这样用 |
-| --- | --- |
-| 应用面板 | 拖入快捷方式、文件或文件夹，按用途分组。右键入口可以定位原文件。 |
-| Dock 底栏 | 固定常用应用、切换窗口、调节音量。需要时可替代 Windows 任务栏。 |
-| 音乐桌面 | 继续用 QQ 音乐或 MineRadio 播放。桌面显示歌名、逐句歌词和 26 段频谱。 |
-| 桌面组件 | 把时间、天气、音乐和便笺放进同一个面板，或分开放在不同位置。 |
-| 视频壁纸 | 接入 Lively Wallpaper 后，导入自己的视频，分别设置原声或静音。 |
+用剪映时搜「剪映」，做表格时搜「Excel」。习惯按用途找软件，就把剪映和 Photoshop 放进「创作」，把 Word、Excel 放进「办公」。
 
-演示采用程序界面、示例分组和模拟音乐信号。下载包不含演示视频、壁纸或歌曲，首次启动的内容取决于本机安装的应用。
+![用真实软件图标整齐排成两行，按创作、办公和音乐分组](docs/preview.png)
 
-## 三步上手
+## 把喜欢的瞬间放到桌面上
 
-1. 从 [Releases](https://github.com/DBAO8/Chidebao-Desktop/releases) 下载 **Chidebao-Desktop-Windows.zip**。使用 Windows 10 或 11，需 .NET Framework 4.8。
-2. 将整个文件夹解压到可写目录。若已打开 GlassBoard 或另一个迟德宝桌面实例，请先退出，再双击 **迟德宝桌面.exe**。
-3. 按 **Ctrl + Alt + S** 打开设置。在「桌面组件」开启「桌面歌词与频谱」，然后在原播放器中播放一首歌。
+- **换成自己的画面**　自备视频，或把手机里的动态照片导出为 MP4、MOV。按[图解第 3 页](https://pan.quark.cn/s/4f93998a6466?pwd=1mMU)完成首次设置，之后点「添加视频」即可设为桌面，每段都能单独选原声或静音。
+- **边听歌，边看歌词**　在你常用的 QQ 音乐或 MineRadio 里播放。按 **Ctrl + Alt + S**，进入「桌面组件」，打开「桌面歌词与频谱」，原来的歌单照常用。
+- **输入时，底栏自己让开**　在「底栏」里打开「任务栏模式」。窗口盖到底栏时，输入框可以直接点。鼠标贴住屏幕底边中央约 **0.35 秒**，底栏就会回来。
 
-> [!IMPORTANT]
-> 首次运行会隐藏原桌面图标，并读取开始菜单中的应用入口。原来的文件仍在原处。默认保留 Windows 任务栏。按 **Ctrl + Alt + R** 可恢复任务栏和桌面图标，也可以从托盘菜单退出。
+> [!TIP]
+> **想换回原来的桌面？按 Ctrl + Alt + R。** 首次启动会隐藏桌面图标，从开始菜单读取应用，默认保留 Windows 任务栏。桌面上的文件仍在原处。
+
+便携版需要 .NET Framework 4.8。升级前先退出旧版并备份程序旁的 \`data\` 文件夹。演示中的界面由程序渲染，使用示例分组、模拟歌词与频谱，写作窗口用于说明操作。画面、音乐和示例应用均未随包附送。
+
+[三页图解](https://pan.quark.cn/s/4f93998a6466?pwd=1mMU) · [详细指南](QUICKSTART.md) · [更新与校验值](https://github.com/DBAO8/Chidebao-Desktop/releases/tag/v0.20.4) · [反馈问题](https://github.com/DBAO8/Chidebao-Desktop/issues)
 
 ## 常见问题
 
 <details>
 <summary>只有歌名，没有歌词怎么办？</summary>
 
-打开「桌面组件 → 跟随播放器与歌词设置」，先确认选中了正在播放的播放器。点「关联 LRC」选择带时间标签的歌词，或开启「自动联网补全缺失歌词」。没有时间轴、缺少歌手信息或版本无法确认时，自动匹配可能不可用。若歌词慢半秒，把「歌词提前量」设为 500 毫秒。
+打开「桌面组件 → 跟随播放器与歌词设置」，先确认选中了正在播放的播放器。点「关联 LRC」选择带时间标签的歌词，或开启「自动联网补全缺失歌词」。没有时间轴、缺少歌手信息或版本无法确认时，自动匹配可能不可用。歌词慢了点「提前 0.2 秒」，歌词快了点「延后 0.2 秒」。若歌词内容错误，点「换一版」跳过该版本。
 </details>
 
 <details>
@@ -55,9 +55,9 @@
 </details>
 
 <details>
-<summary>为什么视频页里没有素材？</summary>
+<summary>怎么导入手机里的动态照片？</summary>
 
-需要自行准备本地视频、Microsoft Store 版 [Lively Wallpaper](https://github.com/lively-community/lively) 和 [FFmpeg](https://ffmpeg.org/download.html)。[查看视频壁纸设置](QUICKSTART.md#视频壁纸)。
+把动态照片存成 MP4 或 MOV，发到电脑。按[首次设置步骤](QUICKSTART.md#视频壁纸)准备好视频功能，导入这个文件。软件包不预装壁纸。
 </details>
 
 ## 从源码构建

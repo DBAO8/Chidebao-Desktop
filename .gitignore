@@ -40,5 +40,6 @@ personal/
 *.tmp
 Thumbs.db
 Desktop.ini
+!/docs/desktop.webp
 !/docs/preview.png
 !/docs/wechat.png

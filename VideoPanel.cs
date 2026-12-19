@@ -314,7 +314,7 @@ namespace FourScenes {
    if(Busy)return;
    try{string path=Data+@"\添加视频和切换声音.png";if(fullGuide||!File.Exists(path)){
      path=P.Combine(AppDomain.CurrentDomain.BaseDirectory,"迟德宝桌面使用指南.html");
-     if(!File.Exists(path))path=P.Combine(AppDomain.CurrentDomain.BaseDirectory,"README.md");
+     if(!File.Exists(path)){GlassBoard.Controller.OpenQuickStart();return;}
     }
     Process.Start(new ProcessStartInfo(path){UseShellExecute=true});win.Close();
    }catch(Exception ex){Error(ex);}
