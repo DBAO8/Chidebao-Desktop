@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -35,7 +35,7 @@ using Drawing = System.Drawing;
 
 namespace GlassBoard {
     internal static class ReleaseVersion {
-        internal const string Display="0.20.2";
+        internal const string Display="0.20.4";
         internal const string Assembly=Display+".0";
     }
     public static class LayoutRules {
@@ -816,9 +816,9 @@ namespace GlassBoard {
                 combo(dockPage,"此电脑图标（经典样式）",new string[]{"渐变徽章","简洁线框"},draft.ComputerStyle,value=>{draft.ComputerStyle=value;live();});
                 combo(dockPage,"强调色",new string[]{"晴空蓝","雾紫","薄荷绿","暖金","玫瑰粉","月光灰"},draft.Accent,value=>{draft.Accent=value;live();});
                 check(dockPage,"显示分隔线",draft.ShowSeparator,value=>{draft.ShowSeparator=value;live();});
-                check(dockPage,"Dock 保持在窗口最上方",draft.AlwaysOnTop,value=>{draft.AlwaysOnTop=value;live();});
+                check(dockPage,"Dock 置顶（任务栏模式仍会避让软件）",draft.AlwaysOnTop,value=>{draft.AlwaysOnTop=value;live();});
                 check(dockPage,"显示软件运行状态",draft.ShowRunning,value=>{draft.ShowRunning=value;live();});
-                check(dockPage,"Dock 自动隐藏，靠近所在屏幕底边唤出",draft.AutoHide,value=>{draft.AutoHide=value;live();});range(dockPage,"自动隐藏延迟",200,3000,draft.HideDelay,100," ms",value=>{draft.HideDelay=value;live();});range(dockPage,"底边触发范围",3,48,draft.EdgeRange,1," px",value=>{draft.EdgeRange=value;live();});
+                check(dockPage,"桌面空闲时自动隐藏底栏，靠近底边唤出",draft.AutoHide,value=>{draft.AutoHide=value;live();});range(dockPage,"自动隐藏延迟",200,3000,draft.HideDelay,100," ms",value=>{draft.HideDelay=value;live();});range(dockPage,"底边触发范围",3,48,draft.EdgeRange,1," px",value=>{draft.EdgeRange=value;live();});
                 check(dockPage,"弹簧弹出效果（也可右键 Dock 切换）",draft.SpringReveal,value=>{draft.SpringReveal=value;live();});
                 check(dockPage,"锁定 Dock 位置",Prefs.Placement.DockLocked,value=>{Prefs.Placement.DockLocked=value;live();});
                 dockPage.Children.Add(FeatureUi.Button("重置 Dock 位置",()=>{Prefs.Placement.DockCenter=Prefs.Placement.DockLeft=Prefs.Placement.DockTop=null;live();}));
@@ -903,9 +903,28 @@ namespace GlassBoard {
                     }
                 }));
                 lyricTools.Children.Add(FeatureUi.Button("清除目录设置",()=>{wo.LyricFolder=null;updateFolder();reloadWords();}));
-                lyricTools.Children.Add(FeatureUi.Button("重新匹配",()=>reloadWords()));
+                lyricTools.Children.Add(FeatureUi.Button("重新匹配",()=>{
+                    if(widgets!=null&&widgets.Ribbon!=null)widgets.Ribbon.Retry();else reloadWords();
+                }));
                 lyricPanel.Children.Add(lyricTools);updateFolder();lyricPanel.Children.Add(folderLabel);
-                range(lyricPanel,"歌词提前量（负值延后）",-10000,10000,wo.LyricOffset,100," 毫秒",value=>{wo.LyricOffset=(int)value;Save();});
+                var songLine=new TextBlock{Foreground=Brushes.White,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,9,0,4)};
+                lyricPanel.Children.Add(songLine);
+                var timingTools=new WrapPanel();
+                Action refreshTiming=null;
+                Func<MusicRibbon> ribbonNow=()=>widgets==null?null:widgets.Ribbon;
+                Action<int> correct=amount=>{var bar=ribbonNow();if(bar!=null)bar.Nudge(amount);refreshTiming();};
+                timingTools.Children.Add(FeatureUi.Button("提前 0.2 秒",()=>correct(200)));
+                timingTools.Children.Add(FeatureUi.Button("延后 0.2 秒",()=>correct(-200)));
+                timingTools.Children.Add(FeatureUi.Button("本曲归零",()=>correct(0)));
+                timingTools.Children.Add(FeatureUi.Button("换一版",()=>{var bar=ribbonNow();if(bar!=null)bar.Reject();refreshTiming();}));
+                lyricPanel.Children.Add(timingTools);
+                lyricPanel.Children.Add(new TextBlock{Text="默认提前 0.2 秒。歌声先到就点「提前」。换一版会跳过这份歌词，点「重新匹配」可恢复。",Foreground=Brushes.LightGray,FontSize=12,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,2,0,0)});
+                refreshTiming=()=>{var bar=ribbonNow();songLine.Text=bar==null?"开启桌面歌词后可单独校准":bar.TrackStatus;timingTools.IsEnabled=bar!=null&&bar.CanAdjust;};
+                refreshTiming();
+                lyricBox.Expanded+=(s,e)=>refreshTiming();
+                stateTimer.Tick+=(s,e)=>{if(tabs.SelectedIndex==3&&lyricBox.IsExpanded)refreshTiming();};
+
+                range(lyricPanel,"全局微调（正值提前，负值延后）",-10000,10000,wo.LyricOffset,100," 毫秒",value=>{wo.LyricOffset=(int)value;Save();});
 
                 var islandRow=new Grid{Margin=new Thickness(0,3,0,5)};var islandControls=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center};islandRow.Children.Add(islandControls);var islandCheck=VisibilitySwitch();islandCheck.IsChecked=Prefs.Widgets.IslandEnabled;islandCheck.ToolTip="开启 / 关闭灵动岛";islandControls.Children.Add(islandCheck);islandControls.Children.Add(new TextBlock{Text="灵动岛",Margin=new Thickness(10,0,0,0),Foreground=Brushes.White,VerticalAlignment=VerticalAlignment.Center});islandCheck.Click+=(s,e)=>{Prefs.Widgets.IslandEnabled=islandCheck.IsChecked==true;RefreshWidgets();Save();};widgetsPage.Children.Add(islandRow);
                 var islandSettings=new Expander{Header="灵动岛外观设置",Foreground=Brushes.White,Margin=new Thickness(0,4,0,12)};var islandOptions=new StackPanel{Margin=new Thickness(0,4,0,4)};islandSettings.Content=islandOptions;widgetsPage.Children.Add(islandSettings);
@@ -1056,6 +1075,10 @@ namespace GlassBoard {
             moveGrip=new Thumb{Width=42,Height=6,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Top,Margin=new Thickness(0,7,0,0),Cursor=Cursors.SizeAll,ToolTip="拖动 Dock；设置中可锁定位置"};Root.Children.Add(moveGrip);
             moveGrip.Template=InvisibleDockGrip();Closing+=(s,e)=>{if(!C.ShuttingDown){e.Cancel=true;Dispatcher.BeginInvoke(new Action(()=>C.Quit()));}};
             moveGrip.DragStarted+=(s,e)=>BeginDockMove();moveGrip.DragDelta+=(s,e)=>{if(!dragging)return;var area=DesktopWindowPolicy.WorkArea(this,true);Left=FeatureRules.Position(Left+e.HorizontalChange,area.Left,area.Width,Width);Top=FeatureRules.Position(Top+e.VerticalChange,area.Top,area.Height,Height);};moveGrip.DragCompleted+=(s,e)=>FinishDockMove();
+            IsVisibleChanged+=(s,e)=>{
+                if(IsVisible&&C.Prefs.Dock.TaskbarMode)UpdateAutoHide();
+                if(!IsVisible){peekPolicy.Reset();SetTaskbarPeek(false);}
+            };
             autoTimer.Tick+=(s,e)=>UpdateAutoHide();runningTimer.Tick+=(s,e)=>{RefreshTaskbarClock();ReleaseCancelledExternalDrag();C.CheckGameMode();if(C.GlassSuppressed||(!IsVisible&&!C.Board.IsVisible))return;if((!C.Prefs.Dock.ShowRunning&&!taskWheel.Running)||(DateTime.UtcNow-lastRunningScan).TotalSeconds<(renderedHidden?10:3))return;lastRunningScan=DateTime.UtcNow;RunningWindows.Scan();RefreshTaskSnapshot();UpdateRunning();C.Board.UpdateRunning();};runningTimer.Start();
             SourceInitialized+=(s,e)=> {
                 source=HwndSource.FromHwnd(new WindowInteropHelper(this).Handle);source.AddHook(Hook);
@@ -1083,7 +1106,7 @@ namespace GlassBoard {
         public void Refresh(bool capture=true) {
             if(DockInputBusy)return;
             double oldWidth=Width,oldLeft=Left;StopDockLayoutMotion();
-            var o=C.Prefs.Dock;if(C.Prefs.ReplaceWindowsTaskbar)o.TaskbarMode=true;o.Normalize();if(!o.TaskbarMode){TaskbarPeek=false;peekUntil=DateTime.MinValue;}LightTheme=C.Prefs.Light;MotionEnabled=o.OpenMotion;MotionLevel=o.MotionLevel;OpenStyle=o.OpenAnimationStyle;ConfigureGlass(o);RefreshLayer();
+            var o=C.Prefs.Dock;if(C.Prefs.ReplaceWindowsTaskbar)o.TaskbarMode=true;o.Normalize();if(!o.TaskbarMode){peekPolicy.Reset();SetTaskbarPeek(false);SetAppYield(false);}LightTheme=C.Prefs.Light;MotionEnabled=o.OpenMotion;MotionLevel=o.MotionLevel;OpenStyle=o.OpenAnimationStyle;ConfigureGlass(o);RefreshLayer();
             revealSerial++;BeginAnimation(TopProperty,null);renderedHidden=false;hidePolicy=new AutoHidePolicy();moveGrip.Visibility=Visibility.Visible;moveGrip.Cursor=C.Prefs.Placement.DockLocked?Cursors.Arrow:Cursors.SizeAll;moveGrip.ToolTip=C.Prefs.Placement.DockLocked?"右键 Dock → Dock 设置 → 允许自由拖动 Dock":"拖动顶部空白区域移动 Dock，松手保存";
             Items.Children.Clear();Items.Margin=new Thickness(o.HoverPadding(),0,o.HoverPadding(),0);Surface.CornerRadius=new CornerRadius(o.Radius);
             AddSystemButton(DockLayoutRules.Apps,DockButton("▦",null,()=>C.Toggle(),"展开大号应用面板",systemIcon:DockLayoutRules.Apps),()=>C.Toggle());
@@ -1132,6 +1155,7 @@ namespace GlassBoard {
             if(placement.DockLeft.HasValue&&!placement.DockCenter.HasValue)placement.DockCenter=placement.DockLeft.Value+Width/2;
             Left=DockAnchorRules.Left(placement.DockLeft.HasValue?placement.DockCenter:null,Width,x+o.Offset,area.Left,area.Width);Top=FeatureRules.Position(C.Prefs.Placement.DockTop??(area.Bottom-Height-C.Prefs.DockGap),area.Top,area.Height,Height);shownTop=Top;
             if(o.AutoHide||o.TaskbarMode)autoTimer.Start();else autoTimer.Stop();
+            if(o.TaskbarMode&&IsVisible)UpdateAutoHide();
             GlassPercent=o.OpacityPercent;
             if(capture)Backdrop(C.Prefs.Light);else {
                 SetGlassOpacity(GlassPercent);
@@ -1142,14 +1166,22 @@ namespace GlassBoard {
             }
             var accent=Accent(o.Accent);Surface.BorderBrush=GlassPercent==0?(Brush)Brushes.Transparent:new LinearGradientBrush(Color.FromArgb((byte)Math.Min(255,160*EdgeStrength),accent.R,accent.G,accent.B),Color.FromArgb((byte)Math.Min(255,30*EdgeStrength),255,255,255),90);UpdateRunning();if(!capture)AnimateDockLayout(oldLeft,oldWidth);
         }
-        void UpdateAutoHide(){ReleaseCancelledExternalDrag();if(C.GlassSuppressed||source==null||!IsVisible)return;RefreshLayer();if(YieldToFullscreen&&FullscreenState.Active(source.Handle)&&!boardPinDragging){ForceHideForFullscreen();return;}var position=Forms.Cursor.Position;var pointer=source.CompositionTarget.TransformFromDevice.Transform(new Point(position.X,position.Y));double bottom=dockScreenArea.Bottom;
+        void UpdateAutoHide(){ReleaseCancelledExternalDrag();if(C.GlassSuppressed||source==null||source.IsDisposed||source.CompositionTarget==null||!IsVisible||dockScreenArea.Width<=0)return;
+            RefreshLayer();
+            if(YieldToFullscreen&&FullscreenState.Active(source.Handle)&&!boardPinDragging){
+                peekPolicy.Reset();SetTaskbarPeek(false);
+                if(C.Prefs.Dock.TaskbarMode)SetAppYield(true);else ForceHideForFullscreen();
+                return;
+            }
+            var position=Forms.Cursor.Position;var pointer=source.CompositionTarget.TransformFromDevice.Transform(new Point(position.X,position.Y));double bottom=dockScreenArea.Bottom;
             bool over=!renderedHidden&&pointer.X>=Left&&pointer.X<=Left+Width&&pointer.Y>=shownTop&&pointer.Y<=shownTop+Height;
             bool edge=(C.Prefs.ReplaceWindowsTaskbar
                 ?pointer.X>=dockScreenArea.Left&&pointer.X<dockScreenArea.Right&&pointer.Y<=bottom
                 :pointer.X>=Left-12&&pointer.X<=Left+Width+12)&&pointer.Y>=bottom-C.Prefs.Dock.EdgeRange;
             bool menu=(ContextMenu!=null&&ContextMenu.IsOpen)||Items.Children.OfType<Button>().Any(b=>b.ContextMenu!=null&&b.ContextMenu.IsOpen);
-            bool blocked=dragging||DockInputBusy||externalDockDrag||(taskMenu!=null&&taskMenu.IsOpen)||menu||C.UiBusy||C.Board.IsVisible||(compactTools!=null&&compactTools.IsOpen);
-            UpdateTaskbarPeek(edge,over,blocked);
+            bool interacting=dragging||boardPinDragging||DockInputBusy||externalDockDrag||(taskMenu!=null&&taskMenu.IsOpen)||menu||(compactTools!=null&&compactTools.IsOpen);
+            if(YieldToApps(pointer,over,interacting))return;
+            bool blocked=interacting||C.UiBusy||C.Board.IsVisible||TaskbarPeek;
             bool hide=hidePolicy.Update(DateTime.UtcNow,C.Prefs.Dock.AutoHide,over,edge,blocked,C.Prefs.Dock.HideDelay);
             if(hide==renderedHidden)return;renderedHidden=hide;double target=hide?bottom-20:shownTop;AnimateDockVisibility(hide,target);
         }

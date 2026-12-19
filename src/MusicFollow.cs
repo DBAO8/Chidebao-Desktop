@@ -12,55 +12,11 @@ using System.Windows;
 namespace GlassBoard {
  public partial class WidgetOptions {
   [DataMember(EmitDefaultValue=false)] public bool OnlineLyrics;
+  [DataMember(EmitDefaultValue=false)] public Dictionary<string,int> TrackOffsets;
+  [DataMember(EmitDefaultValue=false)] public Dictionary<string,string> SkippedLyrics;
   [DataMember(EmitDefaultValue=false)] public string LyricFolder;
   [DataMember(EmitDefaultValue=false)] public int RibbonSource;
   [DataMember(EmitDefaultValue=false)] public Dictionary<string,string> RibbonLyrics;
- }
- internal static class LyricFiles {
-  internal static string Key(string title,string artist){
-   using(var sha=System.Security.Cryptography.SHA256.Create())
-    return Convert.ToBase64String(sha.ComputeHash(Encoding.UTF8.GetBytes(((title??"").Trim()+"\n"+(artist??"").Trim()).ToUpperInvariant())));
-  }
-  static string Fold(string value){
-   return Regex.Replace((value??"").Normalize(NormalizationForm.FormKC).ToUpperInvariant(),@"[\s_\-·、]+","");
-  }
-  internal static bool Local(string path){
-   try{
-    if(string.IsNullOrWhiteSpace(path)||!Regex.IsMatch(path,@"^[a-zA-Z]:\\")||path.IndexOf(':',2)>=0)return false;
-    path=Path.GetFullPath(path);string part=Path.GetPathRoot(path);
-    var drive=new DriveInfo(part);
-    if(drive.DriveType!=DriveType.Fixed&&drive.DriveType!=DriveType.Removable)return false;
-    foreach(string item in path.Substring(part.Length).Split('\\')){
-     part=Path.Combine(part,item);
-     if((File.GetAttributes(part)&(FileAttributes.Offline|FileAttributes.ReparsePoint))!=0)return false;
-    }
-    return true;
-   }catch{return false;}
-  }
-  internal static TimedLines Find(string folder,string title,string artist,CancellationToken token){
-   if(!Local(folder))return null;
-   var queue=new Queue<Tuple<string,int>>();queue.Enqueue(Tuple.Create(folder,0));
-   int budget=5000,best=0,matches=0;string file=null,t=Fold(title),a=Fold(artist);
-   if(t.Length==0)return null;
-   while(queue.Count>0&&budget>0&&!token.IsCancellationRequested){
-    var here=queue.Dequeue();
-    try{
-     foreach(var item in new DirectoryInfo(here.Item1).EnumerateFileSystemInfos()){
-      if(token.IsCancellationRequested||--budget<0)break;
-      if((item.Attributes&(FileAttributes.Offline|FileAttributes.ReparsePoint))!=0)continue;
-      if((item.Attributes&FileAttributes.Directory)!=0){
-       if(here.Item2<3)queue.Enqueue(Tuple.Create(item.FullName,here.Item2+1));continue;
-      }
-      if(!item.Extension.Equals(".lrc",StringComparison.OrdinalIgnoreCase))continue;
-      string stem=Path.GetFileNameWithoutExtension(item.Name);
-      string n=Fold(stem),m=Fold(Regex.Replace(stem,@"^\d{1,3}[.、]\s*",""));
-      int rank=a.Length>0&&(n==t+a||n==a+t||m==t+a||m==a+t)?2:n==t||m==t?1:0;
-      if(rank>best){file=item.FullName;matches=1;best=rank;}else if(rank==best)matches++;
-     }
-    }catch(IOException){}catch(UnauthorizedAccessException){}
-   }
-   return file!=null&&matches==1&&!token.IsCancellationRequested?TimedLines.Load(file):null;
-  }
  }
  internal sealed partial class MusicRibbon {
   readonly MineReader mineReader=new MineReader();
@@ -71,8 +27,10 @@ namespace GlassBoard {
   int generation,mode=-1;
   string bindingKey,identity,lastActive,caption="",line="",lyricState="",report="";
   CancellationTokenSource cancel;
-  bool awaitingPlay,hadDirect;
-  DateTime lastDirect;
+  bool awaitingPlay;
+  string legacyKey,skipped;
+  DateTime resolveAt,directUntil;
+  readonly SessionClock windowsTime=new SessionClock();
   // Bounded, opt-in deployment check. No titles, paths, lyrics or audio are logged.
   readonly DateTime testUntil=Environment.GetEnvironmentVariable("CHIDEBAO_MUSIC_CHECK")=="1"?DateTime.UtcNow.AddMinutes(6):DateTime.MinValue;
   DateTime lastSample;
@@ -102,26 +60,31 @@ namespace GlassBoard {
    if(isMine)pollingMine=true;else pollingNative=true;
    int stamp=generation;bool qq=mode==1;
    try{
-    var s=await Task.Run(()=>isMine?mineReader.Read():systemReader.Read(qq));
+    DateTime sampled=DateTime.MinValue;
+    var s=await Task.Run(()=>{
+     var sample=isMine?mineReader.Read():systemReader.Read(qq);
+     sampled=DateTime.UtcNow;
+     return sample;
+    });
     if(stamp!=generation||disposed||source==null)return;
     var now=DateTime.UtcNow;
     if(isMine){
-     nextMine=now.AddMilliseconds(!Valid(s)?2250:s.Playing?570:930);
-     if(Valid(s)||(now-mineAt).TotalSeconds>2.4){mine=s;mineAt=now;}
+     nextMine=now.AddMilliseconds(!Valid(s)?(Valid(mine)?250:2250):s.Playing?365:680);
+     if(Valid(s)||(now-mineAt).TotalSeconds>2.4){mine=s;mineAt=sampled;nextUI=DateTime.MinValue;}
     }else{
-     nextNative=now.AddMilliseconds(!Valid(s)?1800:s.Playing?750:1100);
-     if(Valid(s)||(now-nativeAt).TotalSeconds>2.4){native=s;nativeAt=now;}
+     nextNative=now.AddMilliseconds(!Valid(s)?(Valid(native)?260:1800):s.Playing?450:920);
+     if(Valid(s)||(now-nativeAt).TotalSeconds>2.4){windowsTime.Accept(s,sampled);native=s;nativeAt=sampled;nextUI=DateTime.MinValue;}
     }
    }catch{if(isMine)nextMine=DateTime.UtcNow.AddSeconds(4);else nextNative=DateTime.UtcNow.AddSeconds(4);}
    finally{if(isMine)pollingMine=false;else pollingNative=false;}
   }
   void CancelLyrics(){
    var prior=cancel;cancel=null;if(prior!=null){prior.Cancel();prior.Dispose();}
-   lyrics=null;lyricState="";awaitingPlay=false;line="";
+   lyrics=null;lyricState="";awaitingPlay=false;line="";resolveAt=DateTime.MaxValue;
   }
   internal void ResetFollow(){
    generation++;CancelLyrics();current=mine=native=null;lastActive=null;
-   caption=report="";mode=-1;bindingKey=identity=null;hadDirect=false;
+   caption=report="";mode=-1;bindingKey=identity=legacyKey=skipped=null;windowsTime.Reset();
    nextNative=nextMine=nextUI=DateTime.MinValue;
   }
   internal void ReloadLyrics(){CancelLyrics();identity=null;nextUI=DateTime.MinValue;}
@@ -130,7 +93,7 @@ namespace GlassBoard {
    string key=bindingKey;
    var o=manager.C.Prefs.Widgets;
    if(remove){
-    if(o.RibbonLyrics==null||!o.RibbonLyrics.Remove(key)){MessageBox.Show(owner,"这首歌没有手动关联的歌词。","桌面歌词");return;}
+    if(o.RibbonLyrics==null||(!o.RibbonLyrics.Remove(key)&&!o.RibbonLyrics.Remove(legacyKey))){MessageBox.Show(owner,"这首歌没有手动关联的歌词。","桌面歌词");return;}
    }else{
     var pick=new Microsoft.Win32.OpenFileDialog{Title="为「"+caption+"」关联同步歌词",Filter="带时间轴的歌词 (*.lrc)|*.lrc",Multiselect=false,CheckFileExists=true};
     if(pick.ShowDialog(owner)!=true)return;
@@ -139,14 +102,61 @@ namespace GlassBoard {
     if(key!=bindingKey){MessageBox.Show(owner,"歌曲已切换，请重新关联。","桌面歌词");return;}
     if(o.RibbonLyrics==null)o.RibbonLyrics=new Dictionary<string,string>();
     o.RibbonLyrics[key]=pick.FileName;
+    if(o.SkippedLyrics!=null)o.SkippedLyrics.Remove(key);
    }
    manager.C.Save();ReloadLyrics();
   }
-  async void Resolve(MediaSnapshot s,string path){
-   CancelLyrics();
+  internal static string VersionKey(MediaSnapshot s,string path){
+   // Bind manual files and corrections to a recording. Do not save player metadata in clear.
+   return "v2:"+LyricFiles.Key(s.Title,s.Artist+"\n"+s.Album+"\n"+s.Source+"\n"+
+     Math.Round(s.Duration,1).ToString("F1",CultureInfo.InvariantCulture)+"\n"+path);
+  }
+  static int Offset(WidgetOptions o,string key){
+   int ms;
+   return key!=null&&o.TrackOffsets!=null&&o.TrackOffsets.TryGetValue(key,out ms)?Math.Max(-10000,Math.Min(10000,ms)):0;
+  }
+  internal string TrackStatus{
+   get{
+    if(current==null||bindingKey==null)return "选歌后可为当前版本单独校准";
+    if(lyrics==null)return string.IsNullOrEmpty(current.DirectLine)?"等待匹配带时间轴的歌词":"播放器仅提供当前行，关联 LRC 后可校准";
+    int delta=Offset(manager.C.Prefs.Widgets,bindingKey);
+    return "本曲微调  "+(delta>0?"+":"")+delta+" 毫秒";
+   }
+  }
+  internal bool CanAdjust{get{return bindingKey!=null&&lyrics!=null&&current!=null&&current.Duration>0;}}
+  internal void Nudge(int ms){
+   if(!CanAdjust)return;
    var o=manager.C.Prefs.Widgets;
-   string manual=null,folder=o.LyricFolder;
-   if(o.RibbonLyrics!=null)o.RibbonLyrics.TryGetValue(bindingKey,out manual);
+   if(o.TrackOffsets==null)o.TrackOffsets=new Dictionary<string,int>();
+   int value=ms==0?0:Math.Max(-10000,Math.Min(10000,Offset(o,bindingKey)+ms));
+   if(value==0)o.TrackOffsets.Remove(bindingKey);else o.TrackOffsets[bindingKey]=value;
+   PaintWords(DateTime.UtcNow);manager.C.Save();
+  }
+  internal void Reject(){
+   if(!CanAdjust)return;
+   var o=manager.C.Prefs.Widgets;
+   if(o.SkippedLyrics==null)o.SkippedLyrics=new Dictionary<string,string>();
+   var markers=(skipped??"").Split(';').Where(x=>x.Length==44).Take(5).ToList();
+   markers.Insert(0,lyrics.Marker());
+   o.SkippedLyrics[bindingKey]=string.Join(";",markers.Distinct());
+   if(o.TrackOffsets!=null)o.TrackOffsets.Remove(bindingKey);
+   manager.C.Save();ReloadLyrics();
+  }
+  internal void Retry(){
+   var o=manager.C.Prefs.Widgets;
+   if(bindingKey!=null&&o.SkippedLyrics!=null&&o.SkippedLyrics.Remove(bindingKey))manager.C.Save();
+   ReloadLyrics();
+  }
+  static bool Accept(TimedLines x,string ignored){
+   return x!=null&&x.Count>0&&(string.IsNullOrEmpty(ignored)||!ignored.Split(';').Contains(x.Marker()));
+  }
+  async void Resolve(MediaSnapshot snapshot,string path){
+   CancelLyrics();
+   var s=snapshot.Copy();
+   var o=manager.C.Prefs.Widgets;
+   string manual=null,folder=o.LyricFolder,ignored=skipped;
+   bool legacy=false;
+   if(o.RibbonLyrics!=null&&!o.RibbonLyrics.TryGetValue(bindingKey,out manual))legacy=o.RibbonLyrics.TryGetValue(legacyKey,out manual);
    bool online=o.OnlineLyrics&&!string.IsNullOrWhiteSpace(s.Artist)&&s.Artist!="本地音乐"&&s.Duration>0;
    if(path.Length>0&&string.Equals(s.Title,Path.GetFileNameWithoutExtension(path),StringComparison.OrdinalIgnoreCase))online=false;
    var ticket=cancel=new CancellationTokenSource();var token=ticket.Token;
@@ -154,28 +164,59 @@ namespace GlassBoard {
    try{
     string status="手动关联";
     TimedLines found=await Task.Run(()=>{
-     TimedLines x=TimedLines.Load(manual);if(x!=null&&x.Count>0)return x;
-     if(token.IsCancellationRequested)return null;
-     status="同名歌词";x=TimedLines.Load(path);if(x!=null&&x.Count>0)return x;
-     if(token.IsCancellationRequested)return null;
+     TimedLines x=legacy?LyricFiles.Legacy(manual,s.Title,s.Artist,s.Duration):TimedLines.Load(manual);
+     if(Accept(x,ignored))return x;
+     token.ThrowIfCancellationRequested();
+     x=LyricFiles.Sidecar(path,s.Title,s.Artist,s.Duration);
+     if(Accept(x,ignored)){status="同名歌词";return x;}
+     token.ThrowIfCancellationRequested();
      if(s.Source=="Mineradio.exe"){
       var lrc=MineLyrics.Read(s.Title,s.Artist,s.Duration);
-      if(!string.IsNullOrEmpty(lrc)){x=TimedLines.Parse(lrc);if(x.Count>0){status="MineRadio 缓存";return x;}}
+      if(!string.IsNullOrEmpty(lrc)){
+       x=TimedLines.Parse(lrc);if(Accept(x,ignored)){status="MineRadio 缓存";return x;}
+      }
      }
-     status="歌词目录";return LyricFiles.Find(folder,s.Title,s.Artist,token);
+     status="歌词目录";
+     x=LyricFiles.Find(folder,s.Title,s.Artist,s.Duration,token);
+     return Accept(x,ignored)?x:null;
     });
     if(cancel!=ticket)return;
-    if(found!=null&&found.Count>0){lyrics=found;lyricState=status;return;}
-    if(!online){lyricState=!o.OnlineLyrics?"仅本地 · 未找到歌词":"曲目信息不足，可关联 LRC";return;}
+    if(found!=null){lyrics=found;lyricState=status;nextUI=DateTime.MinValue;return;}
+    if(!string.IsNullOrWhiteSpace(current.DirectLine)&&string.IsNullOrEmpty(ignored)){
+     lyricState="播放器歌词";directUntil=DateTime.UtcNow.AddSeconds(2.5);return;
+    }
+    if(!online||!o.OnlineLyrics){lyricState=!o.OnlineLyrics?"仅本地 · 未找到歌词":"曲目信息不足，可关联 LRC";return;}
     if(!s.Playing){awaitingPlay=true;lyricState="播放后自动补词";return;}
     lyricState="在线匹配中";
     var synced=await Task.Run(()=>{
-     var value=LyricService.Fetch(s.Title,s.Artist,s.Duration,token);
-     return string.IsNullOrEmpty(value)||token.IsCancellationRequested?null:TimedLines.Parse(value);
+     var value=LyricService.Fetch(s.Title,s.Artist,s.Duration,s.Album,token);
+     token.ThrowIfCancellationRequested();
+     var x=string.IsNullOrEmpty(value)?null:TimedLines.Parse(value);
+     if(Accept(x,ignored))return x;
+     if(string.IsNullOrEmpty(ignored)&&(!string.IsNullOrEmpty(value)||Regex.IsMatch(s.Title+s.Artist,@"[\u3400-\u9fff]")))return null;
+     var alternate=LyricService.FetchAlternate(s.Title,s.Artist,s.Duration,s.Album,token);
+     token.ThrowIfCancellationRequested();
+     x=string.IsNullOrEmpty(alternate)?null:TimedLines.Parse(alternate);
+     return Accept(x,ignored)?x:null;
     });
     if(cancel!=ticket||!o.OnlineLyrics)return;
-    lyrics=synced;lyricState=lyrics==null?"未匹配，可关联 LRC":"在线同步";
-   }catch{if(cancel==ticket)lyricState="未匹配，可关联 LRC";}
+    lyrics=synced;nextUI=DateTime.MinValue;
+    lyricState=lyrics!=null?"在线同步":!string.IsNullOrEmpty(ignored)?"已跳过错词，暂无其他版本，可关联 LRC":"未确认版本，可关联 LRC";
+   }catch(OperationCanceledException){if(cancel==ticket)lyricState="匹配已取消";}
+   catch{if(cancel==ticket)lyricState="未匹配，可关联 LRC";}
+  }
+  void PaintWords(DateTime now){
+   var s=current;
+   if(s==null){line="";return;}
+   if(lyrics==null||s.Duration<=0){
+    line=string.IsNullOrEmpty(skipped)?(s.DirectLine??"").Trim():"";
+    return;
+   }
+   double elapsed=s==mine?(now-mineAt).TotalSeconds:s==native?(now-nativeAt).TotalSeconds:0;
+   var position=MediaTimeline.Position(s.Position,s.Duration,s.Playing,s.Rate,s.Age+Math.Max(0,Math.Min(2.4,elapsed)));
+   var o=manager.C.Prefs.Widgets;
+   int shift=200+o.LyricOffset+Offset(o,bindingKey);
+   line=lyrics.At(position,shift);
   }
   void Follow(DateTime now){
    var o=manager.C.Prefs.Widgets;
@@ -185,171 +226,59 @@ namespace GlassBoard {
    var engine=manager.Music;MediaSnapshot local=null;string path="";
    if((mode==0||mode==3)&&engine!=null&&engine.Local&&o.TrackIndex>=0&&o.TrackIndex<o.Playlist.Count){
     path=o.Playlist[o.TrackIndex];
-    local=new MediaSnapshot{Available=true,Playing=engine.Playing,Title=engine.Title,Artist=engine.Artist,Source="本地音乐",Position=engine.Position,Duration=engine.Duration};
+    local=new MediaSnapshot{Available=true,Playing=engine.Playing,Title=engine.Title,Artist=engine.Artist,Album=engine.Album,Source="本地音乐",Position=engine.Position,Duration=engine.Duration};
    }
    var s=Choose(mode,native,mine,local,lastActive);
    if(s==null){
     if(identity!=null)ReloadLyrics();
-    current=null;bindingKey=null;caption="";report=mode==3?"请先在音乐卡片选择本地歌曲":"等待播放器 · 可关闭音乐卡片，直接在播放器中选歌";
+    current=null;bindingKey=null;caption=line="";report=mode==3?"请先在音乐卡片选择本地歌曲":"等待播放器 · 可关闭音乐卡片，直接在播放器中选歌";
     return;
    }
    if(s.Playing)lastActive=s.Source;current=s;if(s!=local)path="";
-   var key=s.Source+"\n"+s.Title+"\n"+s.Artist+"\n"+Math.Round(s.Duration)+"\n"+path;
-   bool change=identity!=key;
-   string direct=(s.DirectLine??"").Trim();
-   if(change){
-    CancelLyrics();identity=key;bindingKey=LyricFiles.Key(s.Title,s.Artist);
-    caption=Caption(s.Title,s.Artist,"");hadDirect=false;
+   string key=s.Source+"\n"+s.Title+"\n"+s.Artist+"\n"+s.Album+"\n"+Math.Round(s.Duration,1)+"\n"+path;
+   if(identity!=key){
+    CancelLyrics();identity=key;bindingKey=VersionKey(s,path);legacyKey=LyricFiles.Key(s.Title,s.Artist);
+    skipped=null;if(o.SkippedLyrics!=null)o.SkippedLyrics.TryGetValue(bindingKey,out skipped);
+    caption=Caption(s.Title,s.Artist,"");
+    // Coalesce half-updated metadata and quick skips before reading caches or making a request.
+    resolveAt=now.AddMilliseconds(s==local?0:120);
+    lyricState="确认曲目";
    }
-   double elapsed=s==local?0:(now-(s==mine?mineAt:nativeAt)).TotalSeconds;
-   double pos=s.Duration>0?MediaTimeline.Position(s.Position,s.Duration,s.Playing,s.Rate,s.Age+Math.Max(0,elapsed)):s.Position;
-   bool manual=o.RibbonLyrics!=null&&o.RibbonLyrics.ContainsKey(bindingKey);
-   if(!manual&&direct.Length>0){
-    if(!hadDirect)CancelLyrics();
-    lastDirect=now;hadDirect=true;line=direct;lyricState="播放器歌词";
-   }else if(hadDirect&&(now-lastDirect).TotalSeconds<3){line="";}
-   else{
-    if(change||hadDirect||(awaitingPlay&&s.Playing)){hadDirect=false;Resolve(s,path);}
-    line=lyrics!=null&&s.Duration>0?lyrics.At(pos,o.LyricOffset):"";
+   if(lyricState=="播放器歌词"&&lyrics==null){
+    if(!string.IsNullOrWhiteSpace(s.DirectLine))directUntil=now.AddSeconds(2.5);
+    else if(now>=directUntil&&s.Playing)resolveAt=now;
    }
+   if(now>=resolveAt||(awaitingPlay&&s.Playing))Resolve(s,path);
+   PaintWords(now);
    string src=s==local?"本地音乐":s==mine?"MineRadio":SystemReader.Recognized(s.Source,true)?"QQ 音乐":"系统音乐";
-   report=src+" · "+caption+" · "+(s.Playing?"播放中":"已暂停")+" · "+(s.Duration>0?lyricState:"播放器未提供时间轴");
+   string state=lyrics==null&&line.Length>0?"播放器当前行":s.Duration>0?lyricState:"播放器未提供时间轴";
+   report=src+" · "+caption+" · "+(s.Playing?"播放中":"已暂停")+" · "+state;
   }
  }
-}
-
-namespace GlassBoard {
-// MineRadio v1 local, plain lyric cache only. No network, database or player interaction.
-// Inputs use seconds. Run on a worker, once per track change (or a delayed retry after a miss).
-using System;
-using System.Collections.Generic;
-using System.Globalization;
-using System.IO;
-using System.Linq;
-using System.Security.Cryptography;
-using System.Text;
-using System.Text.RegularExpressions;
-using System.Web.Script.Serialization;
-
-
- internal static class MineLyrics {
-  const int MaxFile=1024*1024;
-  static readonly Regex CacheName=new Regex(@"\A[a-f0-9]{64}\.json\z",RegexOptions.IgnoreCase);
-  static readonly Regex Stamp=new Regex(@"\[(\d{1,4}):([0-5]\d)(?:[.:](\d{1,3}))?\]");
-  static readonly Regex Tag=new Regex(@"\[(ti|ar|length|duration):\s*([^\]\r\n]{0,256})\]",RegexOptions.IgnoreCase);
-  static readonly Encoding Utf8=new UTF8Encoding(false,true);
-
-  static bool Local(string path){
-   const FileAttributes skip=FileAttributes.Offline|FileAttributes.ReparsePoint|(FileAttributes)0x40000|(FileAttributes)0x400000;
-   return (File.GetAttributes(path)&skip)==0;
-  }
-  static string Key(string text){
-   var value=Regex.Replace(text.Normalize(NormalizationForm.FormKC),@"\s+"," ").Trim();
-   return Regex.Replace(value,@"\s*[\(\[]\s*live\s*[\)\]]$"," (LIVE)",RegexOptions.IgnoreCase).ToUpperInvariant();
-  }
-  static string Field(IDictionary<string,object> payload,string name){
-   object o;return payload.TryGetValue(name,out o)?Convert.ToString(o,CultureInfo.InvariantCulture):"";
-  }
-  // MineRadio's persistentLyricCacheKey includes the provider's track id, title and artist.
-  // A named entry may omit LRC tags. Confirm the digest from that entry's own public track id.
-  static bool Named(string file,IDictionary<string,object> payload,string title,string artist){
-   string provider=Field(payload,"provider");
-   if(provider!="qq")return false;
-   using(var sha=SHA256.Create()){
-    foreach(var k in new[]{"mid","id"}){
-     string id=Field(payload,k);
-     if(!Regex.IsMatch(id,@"\A[a-zA-Z0-9_-]{1,80}\z"))continue;
-     string input="lyrics-v1|qq|"+id+"|"+title+"|"+artist;
-     string digest=BitConverter.ToString(sha.ComputeHash(Utf8.GetBytes(input))).Replace("-","");
-     if(String.Equals(Path.GetFileNameWithoutExtension(file),digest,StringComparison.OrdinalIgnoreCase))return true;
-    }
-   }
-   return false;
-  }
-  static double Length(string text){
-   double value=0;var parts=text.Split(':');
-   if(parts.Length>3)return 0;
-   foreach(string s in parts){
-    double unit;
-    if(!double.TryParse(s,NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out unit)||unit<0)return 0;
-    value=60*value+unit;
-   }
-   return value>14400&&parts.Length==1?value/1000:value;
-  }
-  static string Check(string file,IDictionary<string,object> payload,string title,string artist,double duration){
-   string lrc=Field(payload,"lyric");
-   if(lrc.Length<16||lrc.Length>120000||lrc.IndexOf('\0')>=0)return null;
-   string t=Key(title),a=Key(artist);
-   bool ti=false,ar=false;
-   double length=Length(Field(payload,"duration"));
-   foreach(Match m in Tag.Matches(lrc)){
-    string v=m.Groups[2].Value.Trim();
-    if(v.Length==0)continue;
-    switch(m.Groups[1].Value.ToLowerInvariant()){
-     case "ti": if(Key(v)!=t)return null;ti=true;break;
-     case "ar": if(Key(v)!=a)return null;ar=true;break;
-     default: length=Length(v);break;
-    }
-   }
-   if(length>0&&Math.Abs(length-duration)>2.05)return null;
-   if(!(ti&&ar)&&!Named(file,payload,title,artist))return null;
-   var times=new HashSet<int>();double last=0;
-   foreach(string line in lrc.Split('\n')){
-    if(line.Length>1024)return null;
-    foreach(Match m in Stamp.Matches(line)){
-     int at=60*int.Parse(m.Groups[1].Value)+int.Parse(m.Groups[2].Value);
-     last=Math.Max(last,at+int.Parse(m.Groups[3].Value.PadRight(3,'0'))/1000.0);
-     if(Stamp.Replace(line,"").Trim().Length>0)times.Add(at);
-    }
-   }
-   // Most entries omit track length. An ending timestamp can exclude implausible
-   // versions but is never used to identify the track on its own.
-   if(times.Count<3||last>duration+2.1||(length==0&&duration-last>Math.Min(50,duration*.24)))return null;
-   return lrc;
-  }
-  static string InFolder(string dir,string title,string artist,double duration){
-   string root=Path.GetPathRoot(dir);
-   if(!Regex.IsMatch(root,@"^[A-Za-z]:\\$")||new DriveInfo(root).DriveType!=DriveType.Fixed)return null;
-   string part=root;
-   foreach(string seg in dir.Substring(root.Length).Split('\\')){
-    part=Path.Combine(part,seg);
-    if(!Local(part))return null;
-   }
-   var reader=new JavaScriptSerializer{MaxJsonLength=MaxFile,RecursionLimit=10};
-   int left=4*MaxFile;
-   string best=null;
-   var files=new DirectoryInfo(dir).EnumerateFiles("*.json",SearchOption.TopDirectoryOnly)
-    .Take(4096).Where(f=>CacheName.IsMatch(f.Name)&&f.Length>0&&f.Length<=MaxFile)
-    .OrderByDescending(f=>f.LastWriteTimeUtc).Take(96);
-   foreach(var f in files){
-    try{
-     if(f.Length>left||!Local(f.FullName))continue;
-     byte[] raw;
-     using(var s=new FileStream(f.FullName,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete)){
-      if(s.Length!=f.Length||s.Length>MaxFile||s.Length>left)continue;
-      left-=(int)s.Length;
-      using(var input=new BinaryReader(s))raw=input.ReadBytes((int)s.Length);
-     }
-     var row=reader.DeserializeObject(Utf8.GetString(raw).TrimStart('\ufeff')) as IDictionary<string,object>;
-     object entry;
-     if(row==null||Field(row,"version")!="1"||!row.TryGetValue("payload",out entry))continue;
-     var payload=entry as IDictionary<string,object>;if(payload==null)continue;
-     var lrc=Check(f.Name,payload,title,artist,duration);
-     if(lrc==null)continue;
-     if(best!=null&&!String.Equals(best,lrc,StringComparison.Ordinal))return null;
-     best=lrc;
-    }catch(Exception){/* Ignore incomplete or malformed cache entries. */}
-   }
-   return best;
-  }
-  internal static string Read(string title,string artist,double duration){
-   try{
-    if(string.IsNullOrWhiteSpace(title)||string.IsNullOrWhiteSpace(artist)||title.Length>240||artist.Length>240||!(duration>0&&duration<=14400))return null;
-    string dir=new DriveInfo("D").DriveType==DriveType.Fixed
-     ?Path.Combine(@"D:\","MineradioCache","lyrics")
-     :Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),"Mineradio","cache","lyrics");
-    return InFolder(dir,title.Trim(),artist.Trim(),duration);
-   }catch(Exception){return null;}
+ // A Windows player may reuse an old LastUpdatedTime on resume or omit it.
+ // Anchor each fresh timeline once and extrapolate only during playback.
+ internal sealed class SessionClock {
+  string key;
+  bool playing;
+  double raw,estimate,rate,lastAge;
+  DateTime last;
+  internal void Reset(){key=null;playing=false;}
+  internal void Accept(MediaSnapshot s,DateTime when){
+   if(s==null||!s.Available||!(s.Duration>0)){Reset();return;}
+   double dt=(when-last).TotalSeconds,pos=s.Position,age=s.Age;
+   bool same=key!=null&&key==s.Key&&dt>=0&&dt<4;
+   bool steady=same&&s.Playing&&playing;
+   double expected=estimate+rate*dt;
+   if(!s.Playing)age=0;
+   else if(same&&!playing&&age>dt+.25)age=0;
+   else if(!same&&age>s.Duration-pos+.5)age=0;
+   else if(steady&&Math.Abs(raw-pos)<.0001&&Math.Abs(rate-s.Rate)<.001&&
+      (age==0||age>=lastAge-.02))age=Math.Max(0,expected-pos)/Math.Max(.01,s.Rate);
+   else if(steady&&Math.Abs(raw-pos)>.001&&age>dt+.35)age=0;
+   double next=MediaTimeline.Position(pos,s.Duration,s.Playing,s.Rate,age);
+   if(steady&&Math.Abs(next-expected)<.075)next=Math.Min(s.Duration,expected*.75+next*.25);
+   key=s.Key;raw=pos;rate=s.Rate;playing=s.Playing;estimate=next;lastAge=s.Age;last=when;
+   s.Position=next;s.Age=0;
   }
  }
 }

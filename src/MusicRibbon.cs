@@ -22,28 +22,35 @@ namespace GlassBoard {
  // Recognize timestamped sidecars for local tracks. Do not follow links, mapped
  // network drives or cloud placeholders, and never ask a lyrics service.
  internal sealed class TimedLines {
-  static readonly Regex stamp=new Regex(@"\[(\d{1,4}):([0-5]\d)(?:[.:](\d{1,3}))?\]",RegexOptions.CultureInvariant);
+  static readonly Regex stamp=new Regex(@"\[([0-9]{1,4}):([0-5][0-9])(?:[.:]([0-9]{1,3}))?\]",RegexOptions.CultureInvariant);
   readonly SortedList<int,string> rows=new SortedList<int,string>();
   int shift;
   internal int Count{get{return rows.Count;}}
   internal static TimedLines Parse(string text){
    var result=new TimedLines();
-   var offset=Regex.Match(text,@"\[offset:\s*([+-]?\d{1,7})\]",RegexOptions.IgnoreCase);
+   if(string.IsNullOrEmpty(text))return result;
+   var offset=Regex.Match(text,@"\[offset:\s*([+-]?[0-9]{1,7})\]",RegexOptions.IgnoreCase);
    if(offset.Success)int.TryParse(offset.Groups[1].Value,out result.shift);
-   foreach(string row in text.Split('\n')){
+   foreach(string row in text.Replace("\r\n","\n").Replace('\r','\n').Split('\n')){
     string line=row.Trim();if(line.Length>1024||line.Length<7)continue;
     var times=stamp.Matches(line);
     if(times.Count==0)continue;
-    string words=stamp.Replace(line,"").Trim();
+    // Enhanced LRC may carry word-level timestamps alongside the line.
+    string words=Regex.Replace(stamp.Replace(line,""),@"<[0-9]{1,4}:[0-5][0-9](?:[.:][0-9]{1,3})?>","").Trim();
     foreach(Match m in times){
      int at=(60*int.Parse(m.Groups[1].Value)+int.Parse(m.Groups[2].Value))*1000+int.Parse(m.Groups[3].Value.PadRight(3,'0'));
-     result.rows[at]=words;
+     string primary;
+     if(!result.rows.TryGetValue(at,out primary)||primary.Length==0)result.rows[at]=words;
      if(result.rows.Count>=6000)return result;
     }
    }
    return result;
   }
   internal static TimedLines Load(string path){
+   string value=ReadText(path);
+   return value==null?null:Parse(value);
+  }
+  internal static string ReadText(string path){
    try{
     if(string.IsNullOrWhiteSpace(path)||!Regex.IsMatch(path,@"^[a-zA-Z]:\\")||path.IndexOf(':',2)>=0)return null;
     string file=Path.ChangeExtension(Path.GetFullPath(path),".lrc");
@@ -52,17 +59,23 @@ namespace GlassBoard {
     string folder=drive.RootDirectory.FullName;
     foreach(string part in file.Substring(folder.Length).Split('\\')){
      folder=Path.Combine(folder,part);
-     if((File.GetAttributes(folder)&(FileAttributes.Offline|FileAttributes.ReparsePoint))!=0)return null;
+     if((File.GetAttributes(folder)&LyricFiles.Skip)!=0)return null;
     }
     using(var input=new FileStream(file,FileMode.Open,FileAccess.Read,FileShare.Read)){
      if(input.Length>524288)return null;
      var data=new BinaryReader(input).ReadBytes((int)input.Length);
      using(var raw=new MemoryStream(data))using(var reader=new StreamReader(raw,new UTF8Encoding(false,true),true)){
-      try{return Parse(reader.ReadToEnd());}
-      catch(DecoderFallbackException){return Parse(Encoding.GetEncoding(54936).GetString(data));}
+      try{return reader.ReadToEnd();}
+      catch(DecoderFallbackException){return Encoding.GetEncoding(54936).GetString(data);}
      }
     }
    }catch(Exception){return null;}
+  }
+  internal string Marker(){
+   // Only used on a manual rejection. Never store or transmit the raw text.
+   var b=new StringBuilder();
+   foreach(var row in rows)b.Append(row.Key-shift).Append(':').Append(row.Value).Append('\n');
+   return LyricFiles.Key("lrc-v1",b.ToString());
   }
   internal string At(double seconds,int correction){
    double now=seconds*1000+shift+correction;
@@ -341,6 +354,7 @@ namespace GlassBoard {
    var now=DateTime.UtcNow;
    if(now>=nextPlace){Place();nextPlace=now.AddSeconds(1.2);}
    if(now>=nextUI){Follow(now);nextUI=now.AddMilliseconds(95);}
+   else if(lyrics!=null&&current!=null&&current.Playing&&(current==mine||current==native))PaintWords(now);
    source.Copy(samples);
    bool audible=false;
    for(int i=0;i<samples.Length;i++)if(samples[i]>.001){audible=true;break;}

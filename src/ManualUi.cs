@@ -1,9 +1,17 @@
-using System;using System.Windows;using System.Windows.Controls;using System.Windows.Media;
+﻿using System;using System.Windows;using System.Windows.Controls;using System.Windows.Media;
 namespace GlassBoard {
     public partial class Controller {
+        internal static void OpenQuickStart(){
+            var guide=System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"QUICKSTART.md");
+            if(!System.IO.File.Exists(guide)){
+                MessageBox.Show("找不到 QUICKSTART.md。请将下载包完整解压后再试。","迟德宝桌面");
+                return;
+            }
+            StartPanel(System.IO.Path.Combine(Environment.SystemDirectory,"notepad.exe"),"\""+guide+"\"");
+        }
         void BuildManual(StackPanel panel){
             var tools=new WrapPanel();panel.Children.Add(tools);
-            tools.Children.Add(FeatureUi.Button("使用指南",()=>StartPanel(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"README.md"))));
+            tools.Children.Add(FeatureUi.Button("使用指南",OpenQuickStart));
             tools.Children.Add(FeatureUi.Button("打开主题窗口",()=>StartPanel(System.Reflection.Assembly.GetExecutingAssembly().Location,"open")));
             tools.Children.Add(FeatureUi.Button("迟德宝 GitHub",OpenRepository));
             ManualGroup(panel,"常用操作");
@@ -14,11 +22,12 @@ namespace GlassBoard {
             ManualItem(panel,"重新使用已删除的视频","壁纸副本移到 程序目录下的 data → 已删除视频。导入时选的原文件会保留。可从「添加视频」选择原文件或备份目录里的 wallpaper.mp4。重新添加的内容会显示在「我的视频」，不会恢复四季编号。");
             ManualItem(panel,"让 MineRadio 或其他播放器带动频谱","在「桌面组件」打开「桌面歌词与频谱」，回到桌面就能在底栏上方看到 26 根频谱柱。它跟随默认扬声器或耳机的混合声音，音乐卡片可以关闭。若没有起伏，检查播放器和 Windows 默认输出是否一致。不会使用麦克风或保存声音。");
             ManualItem(panel,"直接跟随 QQ 音乐和 MineRadio","到「组件」打开「桌面歌词与频谱」，音乐卡片可以关着。在原播放器中播放、暂停、切歌或拖动进度。若两个播放器同时打开，在「跟随播放器与歌词设置」里指定来源。自动模式优先播放中的音乐。");
-            ManualItem(panel,"没显示歌词怎么办","展开「跟随播放器与歌词设置」查看状态。可开启「自动联网补全缺失歌词」，只发送歌名与歌手给网易云音乐或 LRCLIB。未匹配时，先选好歌，点「关联 LRC」选择带时间标签的本地歌词。下次自动使用，不复制歌曲。可设歌词目录或调整歌词提前量。无时间轴的播放器只能显示歌名和频谱。");
+            ManualItem(panel,"这首歌词慢了或配错了","展开「跟随播放器与歌词设置」。有时间轴时，默认提前 0.2 秒显示。歌声先到就按「提前 0.2 秒」，歌词先到就按「延后 0.2 秒」，只调整当前版本。整首歌词不对时点「换一版」，也可直接关联对应的 LRC。「重新匹配」恢复自动选择。播放器仅提供单行文字时无法预知下一句，可关联 LRC 校准。");
+            ManualItem(panel,"没显示歌词怎么办","展开「跟随播放器与歌词设置」查看状态。可开启「自动联网补全缺失歌词」，只发送歌名与歌手给网易云音乐或 LRCLIB。未匹配时，先选好歌，点「关联 LRC」选择带时间标签的本地歌词。下次自动使用，不复制歌曲。也可设置歌词目录或全局微调。无时间轴的播放器只能显示歌名和频谱。");
             ManualItem(panel,"完全离线听歌","如需独立播放，在「组件」开启音乐卡片，选择本地音乐并添加歌曲。同目录放一份与歌曲文件同名的 .lrc 即可同步。关闭联网补词后仍可读取本地歌词。");
             ManualItem(panel,"找回切换壁纸的入口","右键底栏空白处选「切换桌面主题」。齿轮被隐藏时，在右键菜单选「恢复设置齿轮」。");
             ManualItem(panel,"用底栏切换窗口和打开系统工具","设置 → 底栏 → 任务栏模式。左侧打开开始菜单或切换常用与运行中的窗口，右侧进入托盘、控制中心、日历与通知。点最右侧竖线显示桌面。空间不足时可在菜单中找到这些操作。");
-            ManualItem(panel,"隐藏或恢复 Windows 任务栏","在「底栏」勾选「替代 Windows 任务栏」，鼠标移到屏幕底边即可唤出迟德宝底栏。右键底栏选「恢复 Windows 任务栏」可关闭替代。重启后记住选择，退出程序会还原系统栏。按 "+Shortcut(6)+" 可同时显示任务栏和桌面图标。");
+            ManualItem(panel,"隐藏或恢复 Windows 任务栏","在「底栏」勾选「替代 Windows 任务栏」。软件窗口与底栏相交时，底栏会自动让开。将鼠标移到底栏所在位置的屏幕最下沿，停留约 0.35 秒即可临时唤出。移开后自动收起。右键底栏选「恢复 Windows 任务栏」可关闭替代。重启后记住选择，退出程序会还原系统栏。按 "+Shortcut(6)+" 可同时显示任务栏和桌面图标。");
             ManualItem(panel,"管理应用和分类","从总览进入应用面板，添加软件或文件并管理分组。只整理入口时注意区分移出分组和删除原始文件。");
             ManualItem(panel,"恢复原桌面或重新启用美化","在总览点击壁纸图，再点右下角「恢复原桌面」。重新打开迟德宝桌面可回到上次选中的主题。只想显示图标和任务栏，可以按 "+Shortcut(6)+"。");
             ManualGroup(panel,"布局和外观");
@@ -34,7 +43,7 @@ namespace GlassBoard {
             ManualItem(panel,"开机启动和备份","在「通用设置」选择开机启动与时机。导出完整备份可保存布局、分组、快捷键和组件等设置，视频和软件请另行保留。");
             ManualGroup(panel,"常见问题与排查");
             ManualItem(panel,"重启后组件没有显示","先看桌面组件中的开关是否开启，检查是否进入游戏模式。游戏模式会暂时隐藏。可从系统托盘选择「恢复并开启全部组件」。该操作保留便签内容和布局。仍有问题时使用收集诊断，提供版本、开关状态和重启前后的录屏。请勿删除配置文件来尝试恢复。");
-            ManualItem(panel,"Dock、小球或组件盖住其他软件","底栏 中关闭「保持在窗口最上方」。自动隐藏与置顶已分开。小球设置和桌面组件各有独立置顶开关。默认让出全屏应用，Dock 可单独关闭此行为。需要全屏时隐藏所有玻璃窗口可启用自动游戏模式，或从托盘手动进入游戏模式。");
+            ManualItem(panel,"Dock、小球或组件盖住其他软件","非任务栏模式可在「底栏」关闭「Dock 置顶」。自动隐藏与置顶已分开。小球设置和桌面组件各有独立置顶开关。默认让出全屏应用，Dock 可单独关闭此行为。需要全屏时隐藏所有玻璃窗口可启用自动游戏模式，或从托盘手动进入游戏模式。");
             ManualItem(panel,"展开卡顿、图标文字重影","优先选择轻柔淡入，或单独关闭展开动画。悬停可以继续开启。大面板已取消屏幕截图底纹与逐图标入场，玻璃底板保持静止。若仍有残影，请提供显卡、Windows 版本、缩放比例，以及系统录屏和手机视频，便于区分实际绘制与拍摄拖影。");
             ManualItem(panel,"修改控制小球后其他组件不能点击","先关闭小球外观设置窗口，再尝试解锁组件位置。新版使用稳定的设置窗口所有者，并在退出设置时释放鼠标捕获。仍出现时可从系统托盘重新开启组件。请说明是否关闭了小球、切换过无框或使用过多屏。");
             ManualItem(panel,"音乐没有封面、曲名或控制无效","先在播放器中播放歌曲，启用播放器的系统媒体控制，然后选择系统音乐模式。不是所有播放器都提供完整封面与进度。本地模式需先添加音频。右键音乐 → 查看音乐读取状态，检查当前后端。可用通用设置或音乐菜单中的文件兼容检查，检测两个固定组件文件的完整性与下载阻止标记，只对本版校验通过的文件解除阻止。它不能解决播放器未提供媒体会话的问题。");

@@ -18,7 +18,10 @@ namespace GlassBoard {
         [DllImport("user32.dll")]static extern bool IsZoomed(IntPtr window);
         [DllImport("user32.dll")]static extern IntPtr GetForegroundWindow();
         internal bool TaskbarPeek {get; private set;}
-        DateTime peekUntil;
+        readonly DockPeekPolicy peekPolicy=new DockPeekPolicy();
+        readonly DockCoverage coverage=new DockCoverage();
+        readonly Stopwatch dockClock=Stopwatch.StartNew();
+        bool yielding;
         static double TaskbarWidth(DockOptions o,double available,int count){
             if(!o.TaskbarMode)return 0;
             int shown=Math.Max(1,o.VisiblePinned(available,count));
@@ -26,15 +29,41 @@ namespace GlassBoard {
             if(room>=276)return 276;
             return available-o.WidthFor(1)>=44?44:0;
         }
-        void UpdateTaskbarPeek(bool edge,bool over,bool busy){
-            if(!C.Prefs.Dock.TaskbarMode)return;
-            var now=DateTime.UtcNow;
-            if(edge||TaskbarPeek&&(over||busy))peekUntil=now.AddMilliseconds(Math.Max(C.Prefs.Dock.HideDelay,600));
-            bool next=now<peekUntil;
+        void SetTaskbarPeek(bool next){
             if(TaskbarPeek==next)return;
             TaskbarPeek=next;
             RefreshLayer();
             if(!next&&!Topmost)DesktopPersistence.LowerAfterPeek(this);
+        }
+        void SetAppYield(bool next){
+            if(yielding==next)return;
+            yielding=next;
+            // Keep the host HWND and its hotkeys/owned dialogs alive. Never leave
+            // a 20-pixel grab strip over software or slide onto the next screen.
+            if(source!=null&&!source.IsDisposed)DockCoverage.ClickThrough(source.Handle,next);
+            Root.IsHitTestVisible=!next;
+            Root.Visibility=next?Visibility.Hidden:Visibility.Visible;
+            revealSerial++;BeginAnimation(TopProperty,null);Top=shownTop;
+            renderedHidden=false;hidePolicy=new AutoHidePolicy();
+            if(next)ResetDockHover();
+        }
+        bool YieldToApps(Point pointer,bool over,bool interacting){
+            if(!C.Prefs.Dock.TaskbarMode){
+                peekPolicy.Reset();SetTaskbarPeek(false);SetAppYield(false);return false;
+            }
+            var transform=source.CompositionTarget.TransformToDevice;
+            var dock=new Rect(transform.Transform(new Point(Left,shownTop)),transform.Transform(new Point(Left+Width,shownTop+Height)));
+            var fg=GetForegroundWindow();
+            long now=dockClock.ElapsedMilliseconds;
+            bool covered=coverage.Covered(dock,fg,now);
+            // Two physical pixels under the dock, never the whole chat input area.
+            double distance=(dockScreenArea.Bottom-pointer.Y)*transform.M22;
+            bool edge=distance>0&&distance<=2.1&&pointer.X>=Left&&pointer.X<Left+Width;
+            bool down=System.Windows.Forms.Control.MouseButtons!=System.Windows.Forms.MouseButtons.None;
+            bool next=peekPolicy.Tick(now,fg,DockCoverage.Own(fg),covered,edge,over&&!edge&&!yielding,interacting,down);
+            SetTaskbarPeek(next);
+            SetAppYield(covered&&!next&&!interacting);
+            return yielding;
         }
         void RefreshTaskbarClock(){
             if(dockTime==null)return;
@@ -111,7 +140,7 @@ namespace GlassBoard {
             TaskMenuItem(menu,"Windows 任务栏设置",OpenTaskbarSettings);
         }
         internal void TaskbarSettings(StackPanel page){
-            page.Children.Add(new TextBlock{Text="开启替代后，屏幕底边只唤出迟德宝底栏。左侧打开开始菜单与运行窗口，右侧使用托盘、控制中心、时钟和显示桌面。",TextWrapping=TextWrapping.Wrap,Foreground=Brushes.LightGray,Margin=new Thickness(0,0,6,8)});
+            page.Children.Add(new TextBlock{Text="任务栏模式下，软件窗口碰到底栏时，底栏会自动让开。需要使用时，将鼠标移到屏幕最下沿的底栏位置，停留约 0.35 秒。移开后自动收起。",TextWrapping=TextWrapping.Wrap,Foreground=Brushes.LightGray,Margin=new Thickness(0,0,6,8)});
             var row=new WrapPanel();page.Children.Add(row);
             row.Children.Add(FeatureUi.Button("Windows 任务栏设置",OpenTaskbarSettings));
             row.Children.Add(FeatureUi.Button("恢复 Windows 任务栏",()=>RestoreTaskbar()));
